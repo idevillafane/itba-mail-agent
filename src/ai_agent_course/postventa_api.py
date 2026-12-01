@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from .autopilot import Autopilot
 from .errors import LLMError
 from .hitl import DecisionMismatchError, InvalidTransitionError, StaleCheckpointError
 from .postventa_service import PostventaApplication
@@ -28,7 +31,18 @@ service = PostventaApplication(
     PROJECT_DIR, RUNTIME_DIR, settings=Settings.from_env(PROJECT_DIR / ".env"), carrier_url=CARRIER_URL,
     carrier_mcp=CARRIER_MCP_URL,
 )
+autopilot = Autopilot(lambda: service)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    autopilot.start()  # el scheduler solo actúa si la programación está activada
+    yield
+    autopilot.stop()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Asistente de postventa (TFI)", version="1.0",
     description="Agente con HITL: propone, un supervisor aprueba, edita o rechaza, y recién ahí se ejecuta.",
 )
@@ -47,6 +61,14 @@ class HumanDecisionIn(BaseModel):
     args_hash: str
     edited_args: dict | None = None
     comment: str = ""
+
+
+class AutopilotConfig(BaseModel):
+    enabled: bool | None = None
+    approval: Literal["draft", "no_refund", "all"] | None = None
+    schedule: Literal["arrival", "interval", "daily"] | None = None
+    every_min: int | None = Field(default=None, ge=1, le=1440)
+    at: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$", description="HH:MM")
 
 
 class MailFlags(BaseModel):
@@ -106,6 +128,30 @@ def manual_reply(thread_id: str, payload: ManualReply):
         return service.manual_reply(thread_id, payload.body, payload.actor).model_dump()
     except (KeyError, ValueError, InvalidTransitionError) as exc:
         raise to_http_error(exc) from exc
+
+
+@app.get("/autopilot", tags=["programación"])
+def autopilot_status():
+    return autopilot.status()
+
+
+@app.put("/autopilot", tags=["programación"])
+def autopilot_configure(payload: AutopilotConfig):
+    try:
+        return autopilot.configure(payload.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise to_http_error(exc) from exc
+
+
+@app.post("/autopilot/run", status_code=202, tags=["programación"])
+def autopilot_run():
+    """Procesa en segundo plano los correos sin responder, con la política de aprobación configurada.
+
+    Devuelve enseguida; el avance se consulta en ``GET /autopilot`` (``running`` y ``last``).
+    """
+    if not autopilot.run_async("manual"):
+        raise HTTPException(status_code=409, detail="La IA ya está procesando la bandeja")
+    return autopilot.status()
 
 
 @app.post("/runs", status_code=201, tags=["ejecuciones"])

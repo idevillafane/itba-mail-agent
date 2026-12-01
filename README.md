@@ -53,7 +53,8 @@ Tools: `lookup_order`, `get_shipping_status`, `check_refund_eligibility`, `searc
 - **Sin RAG.** La política ocupa menos de una página. Se busca por secciones con `search_policy` y se cita la fuente. Un índice vectorial sumaría complejidad sin mejorar el resultado.
 - **HITL manual, no LangGraph.** `hitl.py` ya resuelve estados, versiones, hash e idempotencia sobre un checkpoint persistente, con menos dependencias.
 - **Qué se persiste.** Checkpoints de cada run, ledger de reembolsos (la fuente de idempotencia), preferencias de cliente, tickets de escalamiento y trazas de ejecución con los datos sensibles enmascarados. No se persisten resultados crudos de tools ni datos sensibles.
-- **Qué requiere HITL.** Todo reembolso y toda respuesta al cliente. Los reembolsos de más de 300000 ARS se marcan con riesgo alto y exigen comentario del supervisor.
+- **Qué requiere HITL.** Por defecto, todo reembolso y toda respuesta al cliente. Los reembolsos de más de 300000 ARS se marcan con riesgo alto y exigen comentario del supervisor.
+- **Autonomía configurable (Programar IA).** `autopilot.py` procesa en lote los correos sin responder, a mano o programado (al llegar, cada N minutos, a una hora fija). El nivel de autonomía es una decisión explícita del supervisor: solo borradores (por defecto), envío automático de respuestas sin reembolso, o todo. Las aprobaciones automáticas pasan por el mismo camino que las humanas (`decide` y `resume` con actor `autopilot`), así que la política se revalida y la ejecución sigue siendo idempotente y trazable.
 - **Seguridad.** El correo se trata como dato no confiable (delimitado). El cliente solo accede a sus pedidos. Las instrucciones sospechosas y las amenazas legales se escalan.
 
 # 8. Instalación
@@ -112,6 +113,10 @@ Las URLs son las mismas. Usar un solo worker: el almacén de checkpoints es un a
 
 # 11. Uso
 
+Demo en video (3:40):
+
+https://github.com/user-attachments/assets/10102f86-d3d9-4e56-9637-3c22f6469e5a
+
 La UI es una bandeja de entrada: lista de correos a la izquierda (con filtro de respondidos y sin responder, y marcas de no leído e importante) y el correo elegido a la derecha. El botón "?" abre un tutorial que recorre la pantalla paso a paso.
 
 Recorrido principal:
@@ -120,6 +125,8 @@ Recorrido principal:
 2. Se abre una ventana con el borrador: el agente verificó el pedido `ORD-1001`, aplicó la política y propone un reembolso de 45000 ARS. El estado queda en `waiting_for_approval`; todavía no se reembolsó nada.
 3. Como supervisor: editar el texto o el monto (por ejemplo a 30000) y tocar "Aprobar y enviar". La edición genera la versión 2, se aprueba esa versión, la política se revalida y el reembolso se registra una sola vez. "Guardar cambios" guarda la edición sin enviar y "Rechazar" descarta el borrador.
 4. "Inspeccionar IA" abre un panel lateral técnico: tools llamadas con sus argumentos y respuestas, eventos, datos de la aprobación (versión, hash, idempotencia), prompt y JSON crudo.
+
+"Programar IA" (engranaje, arriba a la derecha) abre la configuración para que la IA procese todos los correos sin responder: "Procesar ahora" lo dispara a mano y "Activar programación" lo deja corriendo al llegar un correo, cada N minutos o a una hora fija. El selector define qué se aprueba solo. Por HTTP: `GET` y `PUT /autopilot`, `POST /autopilot/run`.
 
 "Responder" permite escribir la respuesta a mano, sin agente y sin reembolso. Queda registrada con los mismos eventos y en la misma bandeja de salida que un borrador aprobado.
 
@@ -137,7 +144,7 @@ Otros correos de ejemplo: `T-003` fuera de plazo, `T-004` consulta de envío, `T
 
 # 12. Evaluación
 
-**Tests:** `pytest` ejecuta 65 pruebas: tools, elegibilidad, flujo HITL (aprobar, editar, rechazar, aprobación obsoleta, doble ejecución, reinicio del proceso), API, la integración MCP (envío, transportista caído, código inexistente, servidor apagado), skill, memoria y la ruta de Gemini con un cliente simulado.
+**Tests:** `pytest` ejecuta 73 pruebas: tools, elegibilidad, flujo HITL (aprobar, editar, rechazar, aprobación obsoleta, doble ejecución, reinicio del proceso), API, programación de la IA, la integración MCP (envío, transportista caído, código inexistente, servidor apagado), skill, memoria y la ruta de Gemini con un cliente simulado.
 
 **Casos de evaluación:** `evals/dataset/cases.json` tiene 17 casos de punta a punta: caminos felices, rechazo, edición, fuera de plazo, ya reembolsado, reembolso parcial, alto monto, transportista caído, inyección, pedido ajeno, falta de número de pedido, edición por encima del máximo, aprobación obsoleta y reanudación repetida.
 

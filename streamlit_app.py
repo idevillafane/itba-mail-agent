@@ -11,6 +11,8 @@ from __future__ import annotations
 import html
 import json
 import os
+import time
+from datetime import datetime
 
 import requests
 import streamlit as st
@@ -137,6 +139,12 @@ TOUR = [
      "Pestañas: **Pasos** (cada tool, con sus argumentos y respuesta), **Consola** (eventos), **HITL** "
      "(versión, hash e idempotencia de la aprobación), **Prompt** (instrucciones y skill) y **Raw** (JSON). "
      "Si el correo todavía no se procesó, aparece vacío."),
+    ("schedule", "Programar IA",
+     "Abre la configuración para que la IA procese sola los correos sin responder. Elegís **qué hace con cada "
+     "correo**: dejar solo borradores para que los apruebes, enviar las respuestas sin reembolso y dejarte los "
+     "reembolsos, o aprobar y enviar todo. Y **cuándo**: a medida que llegan, cada cierto tiempo o a una hora "
+     "fija, con *Activar programación*. **Procesar ahora** lo hace en el momento. Un correo que rechazaste o "
+     "que falló no se vuelve a procesar."),
     (None, "Listo",
      "Es una demo en modo dry-run: no se envían correos reales ni se mueve dinero. Podés repetir este "
      "tutorial cuando quieras con el botón \"?\"."),
@@ -401,6 +409,64 @@ def render_inspector(run: dict, slot: str) -> None:
             st.json(trace, expanded=False)
 
 
+APPROVAL_LABELS = {"draft": "Solo borradores (el supervisor aprueba)",
+                   "no_refund": "Enviar respuestas sin reembolso; reembolsos a aprobación",
+                   "all": "Aprobar y enviar todo, reembolsos incluidos"}
+SCHEDULE_LABELS = {"arrival": "A medida que llegan", "interval": "Cada cierto tiempo", "daily": "A una hora fija"}
+
+
+def save_autopilot() -> None:
+    """Guarda en el backend la configuración que quedó en los widgets de la ventana."""
+    state = st.session_state
+    changes = {"enabled": state["ap-enabled"], "approval": state["ap-approval"], "schedule": state["ap-schedule"]}
+    if "ap-every" in state:  # solo se muestra con "cada cierto tiempo"
+        changes["every_min"] = int(state["ap-every"])
+    if "ap-at" in state:  # solo se muestra con "a una hora fija"
+        changes["at"] = state["ap-at"].strftime("%H:%M")
+    call_api("PUT", "/autopilot", json=changes)
+
+
+@st.dialog("Programar IA", width="medium", on_dismiss="rerun")
+def schedule_dialog() -> None:
+    """Ventana de configuración: qué aprueba la IA por su cuenta y cuándo procesa la bandeja."""
+    config = call_api("GET", "/autopilot")  # se relee en cada interacción de la ventana
+    if not config:
+        return
+    st.caption("La IA procesa los correos sin responder. Acá se define cuándo lo hace y qué puede enviar sola.")
+    st.toggle("Activar programación", value=config["enabled"], key="ap-enabled", on_change=save_autopilot,
+              help="Si está apagada, la IA solo procesa la bandeja al tocar «Procesar ahora».")
+    st.selectbox("Qué hace con cada correo", list(APPROVAL_LABELS), format_func=APPROVAL_LABELS.get,
+                 index=list(APPROVAL_LABELS).index(config["approval"]), key="ap-approval", on_change=save_autopilot)
+    if config["approval"] == "all":
+        st.warning("Sin supervisor: los reembolsos se ejecutan solos. La política igual se valida al ejecutar.")
+    st.selectbox("Cuándo", list(SCHEDULE_LABELS), format_func=SCHEDULE_LABELS.get,
+                 index=list(SCHEDULE_LABELS).index(config["schedule"]), key="ap-schedule", on_change=save_autopilot)
+    if config["schedule"] == "interval":
+        st.number_input("Cada (minutos)", 1, 1440, config["every_min"], key="ap-every", on_change=save_autopilot)
+    elif config["schedule"] == "daily":
+        st.time_input("Hora", datetime.strptime(config["at"], "%H:%M").time(), key="ap-at",
+                      on_change=save_autopilot)
+    if config["enabled"] and config["next_run"]:
+        st.caption(f'Próxima corrida: {config["next_run"]}')
+    if config["running"]:
+        st.info("Procesando correos… Con Gemini puede tardar varios minutos.")
+        st.button("Actualizar", icon=":material/refresh:", key="ap-refresh")
+    elif st.button("Procesar ahora", type="primary", icon=":material/play_arrow:", key="ap-run",
+                   help="Procesa ya todos los correos sin responder, con la opción elegida arriba."):
+        if call_api("POST", "/autopilot/run"):
+            time.sleep(1.5)  # con el decisor offline alcanza para que termine antes de refrescar
+            st.rerun()
+    last = config.get("last")
+    if last:
+        trigger = {"manual": "manual", "arrival": "al llegar un correo", "interval": "por intervalo",
+                   "daily": "hora fija"}.get(last["trigger"], last["trigger"])
+        st.caption(f'Última corrida ({trigger}, {last["at"].replace("T", " ")}): {last["processed"]} procesados, '
+                   f'{last["drafts"]} borradores, {last["sent"]} respuestas enviadas, {last["refunds"]} reembolsos, '
+                   f'{last["failed"]} con problemas.')
+        for err in last["errors"][:3]:
+            st.caption(f":red[{err}]")
+
+
 @st.dialog("Responder", width="medium")
 def manual_dialog(mail: dict) -> None:
     st.markdown(f'**Para:** {mail["customer_email"]}  \n**Asunto:** Re: {mail["subject"]}')
@@ -448,9 +514,15 @@ st.session_state.setdefault("tour", None)
 tour = st.session_state.tour
 tour_zone = TOUR[tour][0] if tour is not None else None
 
-title, help_slot = st.columns([14, 1], vertical_alignment="center")
+dialog_open = False
+title, tools_slot = st.columns([10, 5], vertical_alignment="center")
 title.title("Postventa · Nexo Electro")
-help_slot.button("?", help="Tutorial", key="qhelp-main", on_click=tour_go, args=(0,))
+tools = tools_slot.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center")
+tools.button("?", help="Tutorial", key="qhelp-main", on_click=tour_go, args=(0,))
+if tools.button("Programar IA", icon=":material/settings:", key="schedule-open",
+                help="Configurar cuándo la IA procesa la bandeja y qué puede enviar sin aprobación."):
+    dialog_open = True
+    schedule_dialog()
 st.caption(f"Buzón {BUZON} · IA: {llm} · Dry-run: no se envía ningún correo ni se mueve dinero.")
 
 show_inspector = st.session_state.inspector or tour_zone == "inspector"  # el tutorial lo abre para mostrarlo
@@ -459,7 +531,6 @@ if show_inspector:
 else:
     inbox, reader = st.columns([1, 2], gap="large")
     dock = None
-dialog_open = False
 
 
 def answered(case: dict) -> bool:
@@ -582,7 +653,8 @@ if dock is not None and not dialog_open:
 if tour is not None:
     zone, heading, text = TOUR[tour]
     selectors = {"zone-inbox": ".st-key-zone-inbox", "zone-mail": ".st-key-zone-mail",
-                 "zone-actions": ".st-key-zone-actions", "inspector": '[class*="st-key-inspector-"]'}
+                 "zone-actions": ".st-key-zone-actions", "inspector": '[class*="st-key-inspector-"]',
+                 "schedule": ".st-key-schedule-open"}
     rules = []
     for name, selector in selectors.items():
         if zone is None:
