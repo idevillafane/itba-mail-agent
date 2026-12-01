@@ -1,0 +1,58 @@
+services:
+  carrier:
+    build: .
+    command: ["uvicorn", "carrier.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  carrier-mcp:
+    build: .
+    command: ["python", "-m", "carrier.mcp_server"]
+    environment:
+      CARRIER_URL: http://carrier:8001
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8002"
+    depends_on:
+      carrier:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8002), 2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CARRIER_URL: http://carrier:8001
+      CARRIER_MCP_URL: http://carrier-mcp:8002/mcp
+      SHOP_TODAY: ${SHOP_TODAY:-2026-11-30}
+      POSTVENTA_RUNTIME_DIR: /app/runtime
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - runtime:/app/runtime
+    depends_on:
+      carrier-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  ui:
+    build: .
+    command: ["streamlit", "run", "streamlit_app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+    environment:
+      POSTVENTA_API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  runtime:

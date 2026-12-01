@@ -1,0 +1,82 @@
+[
+  {
+    "order_id": "ORD-1001",
+    "customer_email": "ana@example.com",
+    "item": "Auriculares Bluetooth",
+    "total": 45000,
+    "status": "delivered",
+    "delivered_at": "2026-11-25",
+    "tracking_code": "CAR-1001",
+    "refunded_amount": 0
+  },
+  {
+    "order_id": "ORD-1002",
+    "customer_email": "ana@example.com",
+    "item": "Teclado mecánico",
+    "total": 68000,
+    "status": "delivered",
+    "delivered_at": "2026-11-10",
+    "tracking_code": "CAR-1002",
+    "refunded_amount": 0
+  },
+  {
+    "order_id": "ORD-1003",
+    "customer_email": "luis@example.com",
+    "item": "Monitor 27 pulgadas",
+    "total": 210000,
+    "status": "shipped",
+    "delivered_at": null,
+    "tracking_code": "CAR-1003",
+    "refunded_amount": 0
+  },
+  {
+    "order_id": "ORD-1004",
+    "customer_email": "luis@example.com",
+    "item": "Mouse inalámbrico",
+    "total": 18000,
+    "status": "delivered",
+    "delivered_at": "2026-11-20",
+    "tracking_code": "CAR-1004",
+    "refunded_amount": 18000
+  },
+  {
+    "order_id": "ORD-1005",
+    "customer_email": "marta@example.com",
+    "item": "Notebook 15 pulgadas",
+    "total": 850000,
+    "status": "delivered",
+    "delivered_at": "2026-11-27",
+    "tracking_code": "CAR-1005",
+    "refunded_amount": 0
+  },
+  {
+    "order_id": "ORD-1006",
+    "customer_email": "marta@example.com",
+    "item": "Funda para notebook",
+    "total": 9000,
+    "status": "delivered",
+    "delivered_at": "2026-10-15",
+    "tracking_code": "CAR-1006",
+    "refunded_amount": 0
+  },
+  {
+    "order_id": "ORD-1007",
+    "customer_email": "pedro@example.com",
+    "item": "Parlante portátil",
+    "total": 52000,
+    "status": "delivered",
+    "delivered_at": "2026-11-18",
+    "tracking_code": "CAR-1007",
+    "refunded_amount": 10000
+  },
+  {
+    "order_id": "ORD-1008",
+    "customer_email": "sofia@example.com",
+    "item": "Tablet 10 pulgadas",
+    "total": 120000,
+    "status": "shipped",
+    "delivered_at": null,
+    "tracking_code": "CAR-1008",
+    "refunded_amount": 0
+  }
+]

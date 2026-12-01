@@ -1,0 +1,25 @@
+flowchart TB
+  C["Cliente<br/>(correo)"] --> RUN["API: POST /runs"]
+  RUN --> LLM
+
+  subgraph AG["Agente único (agent_loop)"]
+    direction LR
+    SK["Skill postventa-politicas"] --> LLM["LLM Gemini<br/>function calling<br/>o decisor offline"]
+    LLM -->|"propone tool call"| REG["ToolRegistry + ToolPolicy<br/>valida, autoriza,<br/>timeout, retry"]
+    REG -->|"observación"| LLM
+  end
+
+  REG --> T1["lookup_order<br/>check_refund_eligibility<br/>search_policy"]
+  REG --> T2["get_shipping_status"]
+  REG --> T3["propose_resolution<br/>(borrador, no ejecuta)"]
+  REG --> T4["escalate_to_human<br/>remember_preference"]
+
+  T2 -->|"cliente MCP<br/>retry si falla"| MCP["Servidor MCP<br/>get_tracking"]
+  MCP -->|"HTTP"| CAR["Carrier API<br/>sistema externo"]
+  T4 --> MEM[("memory.sqlite<br/>preferencias por cliente")]
+  T3 -->|"ProposedAction"| CP[("runs.json<br/>checkpoints: estado,<br/>versión, hash")]
+  CP --> HITL{{"HITL<br/>supervisor decide"}}
+  S["Supervisor<br/>(UI Streamlit)"] -->|"POST /decisions<br/>approve, edit, reject"| HITL
+  HITL -->|"approve"| RES["API: POST /resume<br/>revalida la política"]
+  RES -->|"ejecuta, idempotente"| LED[("refunds.json<br/>ledger")]
+  REG -.-> TR[("traces.jsonl")]
