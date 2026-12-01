@@ -113,7 +113,7 @@ Las URLs son las mismas. Usar un solo worker: el almacén de checkpoints es un a
 
 # 11. Uso
 
-Demo en video (3:40):
+Demo en video (3:40). Desde el PDF, verla en el [README del repositorio](https://github.com/idevillafane/itba-mail-agent#11-uso).
 
 https://github.com/user-attachments/assets/10102f86-d3d9-4e56-9637-3c22f6469e5a
 
